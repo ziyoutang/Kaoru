@@ -19,6 +19,7 @@ const icons = {
   save:'<path d="M6 4h12v16l-6-4-6 4z"/>',
   saved:'<path fill="currentColor" d="M6 4h12v16l-6-4-6 4z"/>',
   cross:'<path d="m6 6 12 12M6 18 18 6"/>',
+  pencil:'<path d="m14.5 5.5 4 4M4 20l4.6-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>',
   up:'<path d="M12 19V5m-5 5 5-5 5 5"/>',
   down:'<path d="M12 5v14m-5-5 5 5 5-5"/>'
 };
@@ -67,6 +68,7 @@ try {
 let active = null;
 let filter = 'All';
 let deckEntryId = '';
+let editingEntries = false;
 let query = '';
 let detailTab = '';
 let detailId = '';
@@ -101,7 +103,7 @@ function locate() {
   const parts = location.hash.slice(1).split('/');
   let value = '';
   try { value = decodeURIComponent(parts[1] ?? ''); } catch {}
-  return [parts[0] || 'diary', value];
+  return [parts[0] || 'diary', value, parts[2]];
 }
 function go(page, value = '') {
   const target = route(page,value);
@@ -132,7 +134,7 @@ function scentChip(label, extra = '') {
   return `<a class="chip ${extra}" href="${route('scent',normalize(label))}">${icon('scent')} ${esc(label)}</a>`;
 }
 function button(action,label,style = '',value = '',symbol = '') {
-  return `<button class="btn ${style}" type="button" data-action="${action}" data-value="${esc(value)}">${symbol ? icon(symbol) : ''}${esc(label)}</button>`;
+  return `<button class="btn ${style}${symbol === 'back' ? ' page-back' : ''}" type="button" data-action="${action}" data-value="${esc(value)}">${symbol ? icon(symbol) : ''}${esc(label)}</button>`;
 }
 function iconButton(action,label,value,symbol,disabled = false) {
   return `<button class="icon-btn" type="button" data-action="${action}" data-value="${esc(value)}" aria-label="${esc(label)}" title="${esc(label)}"${disabled ? ' disabled' : ''}>${icon(symbol)}</button>`;
@@ -262,44 +264,53 @@ function categoryGallery(list, index) {
   const end = start + size;
   const cards = list.slice(start,end).map(entry => {
     const title = esc(entry.title || 'Untitled memory');
+    const remove = editingEntries ? iconButton('delete-entry',`Delete ${entry.title || 'Untitled memory'}`,entry.id,'cross') : '';
     const kind = entry.previewKind || entry.kind || (entry.status === 'saved' || ['images','media','collage'].includes(entry.stage) || entry.mode === 'images' ? 'collage' : entry.mode === 'poem' ? 'poem' : 'journal');
     if (isCollage || mixed && kind === 'collage') {
       return `<article class="collage-card">
         <button class="collage-card-title" type="button" data-action="${entry.status === 'draft' ? 'resume' : 'entry-collage'}" data-value="${esc(entry.id)}" aria-label="Open collage: ${title}">${title}</button>
         <div class="collage-card-art">${scene(entry,true)}</div>
+        ${remove}
       </article>`;
     }
     if (isJournal || mixed && kind === 'journal') {
-      return `<button class="poem-card journal-leaf" type="button" data-action="${entry.status === 'draft' ? 'resume' : 'entry-journal'}" data-value="${esc(entry.id)}" aria-label="Open journal: ${title}">
+      return `<div class="poem-card journal-leaf"><button class="poem-card-open" type="button" data-action="${entry.status === 'draft' ? 'resume' : 'entry-journal'}" data-value="${esc(entry.id)}" aria-label="Open journal: ${title}">
         <span class="poem-flight">
           <span class="journal-leaf-paper"><time>${dateLabel(entry.created)}</time><span class="journal-leaf-text">${esc(entry.journal || 'A memory waiting to be written…')}</span></span>
           <span class="poem-tether"><span class="poem-tag"><span>${title}</span></span></span>
         </span>
-      </button>`;
+      </button>${remove}</div>`;
     }
     const action = entry.status === 'draft' ? 'resume' : 'entry-poem';
-    return `<button class="poem-card" type="button" data-action="${action}" data-value="${esc(entry.id)}" aria-label="Open poem: ${title}">
+    return `<div class="poem-card"><button class="poem-card-open" type="button" data-action="${action}" data-value="${esc(entry.id)}" aria-label="Open poem: ${title}">
       <span class="poem-flight">
         <span class="poem-silhouette"><img src="assets/entries/origami-bird.png" width="450" height="452" alt=""></span>
         <span class="poem-tether"><span class="poem-tag"><span>${title}</span></span></span>
       </span>
-    </button>`;
+    </button>${remove}</div>`;
   }).map((card,i) => mixed ? `<div class="mixed-entry">${card}</div>` : card).join('');
   const pages = `<nav class="category-pages poem-pages" aria-label="${filter} pages">
     ${start > 0 ? iconButton('poem-page','Previous page',list[start-size].id,'back') : ''}
     <span class="entries-status">${start+1}–${Math.min(end,list.length)} of ${list.length}</span>
     ${iconButton('poem-page','Next page',list[end < list.length ? end : 0].id,'arrow',list.length <= size)}
   </nav>`;
-  return `<div class="${isCollage ? 'collage-home' : isJournal ? 'poems-home journal-leaves' : mixed ? 'poems-home mixed-home' : 'poems-home'}">${cards}</div>${pages}`;
+  return `<div class="${isCollage ? 'collage-home' : isJournal ? 'poems-home journal-leaves' : mixed ? 'poems-home mixed-home' : 'poems-home'}">${cards}</div>
+    <button class="icon-btn entry-edit-toggle" type="button" data-action="toggle-entry-edit" aria-label="Edit entries" aria-pressed="${editingEntries}" title="${editingEntries ? 'Done editing' : 'Edit entries'}">${icon(editingEntries ? 'cross' : 'pencil')}</button>
+    ${pages}`;
 }
 function renderEntries() {
   const list = filteredEntries();
   const index = Math.max(0,list.findIndex(entry => entry.id === deckEntryId));
   const front = list[index];
+  const browsing = index > 0;
+  document.querySelector('.entries-home')?.classList.toggle('is-paging-entries',browsing);
+  const filters = document.querySelector('.entries-filters');
+  if (filters) filters.inert = browsing || homeIndex() !== 0;
   deckEntryId = front?.id || '';
   const next = list.slice(index+1).concat(list.slice(0,index));
   const deck = document.querySelector('#entries');
   const category = Boolean(front);
+  if (!category) editingEntries = false;
   deck.setAttribute('aria-label',category ? filter : 'Switch between diary entries');
   if (category) {
     deck.removeAttribute('aria-roledescription');
@@ -352,6 +363,41 @@ async function selectDeckEntry(id) {
   }
   deck.focus({preventScroll:true});
 }
+function confirmEntryDeletion(id) {
+  const entry = itemById(id);
+  if (!entry || !editingEntries) return;
+  const dialog = document.querySelector('#entry-delete-dialog');
+  dialog.dataset.entryId = id;
+  dialog.querySelector('p').textContent = `“${entry.title || 'Untitled memory'}” will be permanently deleted from this diary.`;
+  dialog.showModal();
+}
+function deleteEntry(id) {
+  if (!itemById(id)) return false;
+  const list = filteredEntries();
+  const size = filter === 'Collages' ? 2 : 3;
+  const index = Math.max(0,list.findIndex(entry => entry.id === deckEntryId));
+  const pageStart = index - index % size;
+  const entries = state.entries.filter(entry => entry.id !== id).map(entry => {
+    if (entry.parentId !== id && entry.editOf !== id) return entry;
+    const related = {...entry};
+    if (related.parentId === id) related.parentId = '';
+    if (related.editOf === id) delete related.editOf;
+    return related;
+  });
+  const senseNotes = state.senseNotes?.map(note => {
+    if (note.memoryId !== id) return note;
+    const unlinked = {...note};
+    delete unlinked.memoryId;
+    return unlinked;
+  });
+  if (!persist({...state,entries,senseNotes,entryBookmarks:state.entryBookmarks.filter(bookmark => bookmark !== id)})) return false;
+  const remaining = filteredEntries();
+  const lastPage = Math.floor((remaining.length - 1) / size) * size;
+  deckEntryId = remaining[Math.min(pageStart,lastPage)]?.id || '';
+  renderEntries();
+  message('Entry deleted.');
+  return true;
+}
 const homeViews = ['Entries','Senses','Create New'];
 const sensoryMoments = [
   {place:'taste',model:'citrus',name:'Orange peel',lines:['An orange opens with a bright sting, leaving its oil on my fingertips.','The first bite is sharp and sweet, like sunlight held under the skin.']},
@@ -361,35 +407,58 @@ const sensoryMoments = [
   {place:'hearing',model:'pavement',name:'Rain on stone',lines:['Rain taps the pavement in uneven rhythms, then gathers into a hush.','The street smells of wet stone long after the clouds have passed.']},
   {place:'sight',model:'candle',name:'Candlelight',lines:['The flame bends toward the window, turning the wall a soft amber.','A small pool of wax catches the light like still water.']}
 ];
-const homeMotifs = sensoryMoments.map((moment,i) => `<div class="home-motif motif-${moment.place}" data-moment="${i}">
+const sceneMoments = [sensoryMoments,
+  [
+    {model:'apple',name:'Crisp apple',lines:['The apple breaks with a crisp snap, releasing cool, sweet juice.','A faint green tartness lingers after the last bite.']},
+    {model:'leaf',name:'Fresh leaves',lines:['Crushed leaves leave a green, earthy scent on my hands.','Light passes through the leaf, tracing its delicate veins.']},
+    {model:'sweet',name:'A little sweetness',lines:['Sugar dissolves slowly, leaving a soft sweetness on my tongue.','The small sweet feels smooth and cool between my fingers.']},
+    {model:'scent-bottle',name:'A familiar fragrance',lines:['One drop brings back the quiet warmth of a familiar room.','The scent unfolds slowly, bright at first and softer with time.']},
+    {model:'pavement',name:'Wet pavement',lines:['Raindrops gather on the dark stone, catching the pale sky.','The cool mineral scent rises as the pavement drinks the rain.']},
+    {model:'fabric',name:'Woven texture',lines:['My fingertips follow the tiny ridges of the weave.','The cloth folds softly, holding a little warmth in its creases.']}
+  ],
+  [
+    {model:'typewriter',name:'First words',lines:['A key lands with a small click, giving the silence a rhythm.','The blank sheet waits for the first detail worth keeping.']},
+    {model:'folder',name:'Collected fragments',lines:['A folder opens with the dry whisper of paper.','Small fragments gather here, waiting to become a memory.']},
+    {model:'book',name:'Paper and ink',lines:['The pages carry the faint, warm scent of paper and ink.','A turned corner remembers where I paused.']},
+    {model:'sense-archive',name:'A box of memories',lines:['The lid lifts, revealing little traces of another afternoon.','Each saved detail holds a different texture of time.']},
+    {model:'cup',name:'A quiet pause',lines:['A warm cup rests beside the page as the room grows still.','Steam curls upward while I search for the next word.']},
+    {model:'candle',name:'A spark of an idea',lines:['A small flame makes room for a thought to take shape.','Soft amber light settles across the unwritten page.']}
+  ]
+];
+const homeMotifs = scene => sceneMoments[scene].map((moment,i) => `<div class="home-motif motif-${sensoryMoments[i].place}" data-moment="${i}" data-moment-scene="${scene}">
   <button class="motif-object" type="button" aria-label="Explore ${moment.name}" aria-expanded="false"><canvas class="sense-model" data-sense-model="${moment.model}" aria-hidden="true"></canvas></button>
   <div class="motif-reading" hidden inert><strong>${moment.name}</strong><p aria-live="polite">${moment.lines[0]}</p><div class="motif-reading-nav"><button type="button" data-direction="-1" aria-label="Previous description">←</button><span>1 / ${moment.lines.length}</span><button type="button" data-direction="1" aria-label="Next description">→</button></div></div>
 </div>`).join('');
 function bindSensoryMoments() {
+  let closeOpenMotif;
   main.querySelectorAll('[data-moment]').forEach(motif => {
-    const moment = sensoryMoments[Number(motif.dataset.moment)];
+    const moment = sceneMoments[Number(motif.dataset.momentScene)][Number(motif.dataset.moment)];
     const trigger = motif.querySelector('.motif-object');
     const reading = motif.querySelector('.motif-reading');
     let index = 0, lastScroll = 0;
     const open = value => {
+      if (value && closeOpenMotif !== close) closeOpenMotif?.();
       reading.hidden = !value;
       reading.inert = !value;
       trigger.setAttribute('aria-expanded',String(value));
       motif.classList.toggle('is-reading',value);
+      if (value) closeOpenMotif = close;
+      else if (closeOpenMotif === close) closeOpenMotif = undefined;
     };
+    const close = () => open(false);
     const browse = direction => {
       index = (index + direction + moment.lines.length) % moment.lines.length;
       reading.querySelector('p').textContent = moment.lines[index];
       reading.querySelector('.motif-reading-nav span').textContent = `${index + 1} / ${moment.lines.length}`;
     };
-    motif.addEventListener('pointerenter',() => open(true));
-    motif.addEventListener('pointerleave',() => { if (!motif.contains(document.activeElement)) open(false); });
+    motif.addEventListener('pointerenter',event => { if (event.pointerType !== 'touch') open(true); });
+    motif.addEventListener('pointerleave',() => { if (!motif.contains(document.activeElement)) close(); });
     motif.addEventListener('focusin',() => open(true));
-    motif.addEventListener('focusout',event => { if (!motif.contains(event.relatedTarget)) open(false); });
+    motif.addEventListener('focusout',event => { if (!motif.contains(event.relatedTarget)) close(); });
     trigger.addEventListener('click',() => open(true));
     reading.querySelectorAll('[data-direction]').forEach(button => button.addEventListener('click',() => browse(Number(button.dataset.direction))));
     motif.addEventListener('keydown',event => {
-      if (event.key === 'Escape') { open(false); trigger.focus(); }
+      if (event.key === 'Escape') { event.stopPropagation(); trigger.focus(); close(); }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault();event.stopPropagation();browse(event.key === 'ArrowLeft' ? -1 : 1); }
     });
     motif.addEventListener('wheel',event => {
@@ -415,9 +484,10 @@ let wheelUsed = false;
 let swipeOrigin = null;
 const homeIndex = () => ((homeTurn % homeViews.length) + homeViews.length) % homeViews.length;
 
-function renderDiary() {
-  homeTurn = 0;
+function renderDiary(view) {
+  homeTurn = view === 'senses' ? 1 : 0;
   homeSense = '';
+  editingEntries = false;
   main.innerHTML = `<section class="entries-home" aria-label="Kaoru home">
     <div class="entries-logo">
       <h1 data-node-id="18:243">Kaoru</h1>
@@ -429,19 +499,19 @@ function renderDiary() {
     <div class="home-orbit">
       <div class="home-turntable">
         <section class="home-face face-entries" data-home-face="0" data-node-id="18:198" aria-label="Entries">
-          ${homeMotifs}
+          ${homeMotifs(0)}
           <div class="home-panel">
             <div id="entries" class="entries-deck" role="region" aria-roledescription="carousel" aria-label="Switch between diary entries" tabindex="0"></div>
           </div>
         </section>
         <section class="home-face face-senses" data-home-face="1" data-node-id="18:204" aria-label="Senses" inert aria-hidden="true">
-          ${homeMotifs}
+          ${homeMotifs(1)}
           <div class="home-panel">
             ${Object.entries(senses).map(([id,[label]]) => `<button type="button" class="sense-tile sense-${id}" data-action="pick-sense" data-value="${id}" aria-pressed="false" aria-label="${label}" title="Drag to rotate or use Shift and the arrow keys"><canvas class="sense-model" data-sense-model="${id}" aria-hidden="true"></canvas><span class="sense-label">${label}</span></button>`).join('')}
           </div>
         </section>
         <section class="home-face face-create" data-home-face="2" data-node-id="18:227" aria-label="Create New" inert aria-hidden="true">
-          ${homeMotifs}
+          ${homeMotifs(2)}
           <div class="home-panel">
             <div class="home-create">
               ${button('new-from-sense','Create New','home-create-button')}
@@ -451,7 +521,7 @@ function renderDiary() {
         </section>
       </div>
     </div>
-    <div class="sense-caption" hidden><span id="sense-status" role="status">Drag to rotate · tap to select</span><a href="#scents">Browse scents →</a></div>
+    <div class="sense-caption" hidden><span id="sense-status" role="status">Drag to rotate · tap to select</span><a href="#scents">Full list →</a></div>
     <button class="home-next" type="button" data-action="home-turn" data-value="1">
       <span id="home-next-label">Senses</span>${icon('arrow')}
     </button>
@@ -462,6 +532,7 @@ function renderDiary() {
     </form>
     <p id="home-announcement" class="entries-status" role="status"></p>
   </section>`;
+  updateHomeFace(main.querySelector('.home-turntable'));
   renderEntries();
   bindSensoryMoments();
   const categoryMenu = main.querySelector('.entries-filters');
@@ -480,7 +551,7 @@ function renderDiary() {
     categoryScrolledAt = now;
     if (categories[next] !== filter) actions.filter(categories[next]);
   },{passive:false});
-  window.KaoruSenses.mount(main.querySelector('.face-entries'));
+  window.KaoruSenses.mount(main.querySelector('.home-face:not([inert])'));
 }
 function setSearchExpanded(form, expanded) {
   form.classList.toggle('is-expanded',expanded);
@@ -489,6 +560,18 @@ function setSearchExpanded(form, expanded) {
   form.querySelector('.entries-search-submit').hidden=!expanded;
   if (expanded) input.focus({preventScroll:true});
   form.querySelector('.entries-search-trigger').hidden=expanded;
+}
+function updateHomeFace(turntable) {
+  const index = homeIndex();
+  turntable.style.setProperty('--home-angle', `${-120 * homeTurn}deg`);
+  turntable.querySelectorAll('.home-face').forEach((face,i) => {
+    face.inert = i !== index;
+    face.setAttribute('aria-hidden',String(i !== index));
+  });
+  const home = turntable.closest('.entries-home');
+  home.querySelector('.entries-filters').inert = index !== 0 || home.classList.contains('is-paging-entries');
+  home.querySelector('.sense-caption').hidden = index !== 1;
+  home.querySelector('#home-next-label').textContent = homeViews[(index + 1) % homeViews.length];
 }
 function rotateHome(direction) {
   const turntable = document.querySelector('.home-turntable');
@@ -501,30 +584,23 @@ function rotateHome(direction) {
     turntable.parentElement.classList.add('is-turning');
     const panels = turntable.querySelectorAll('.home-panel');
     panels[previousIndex].animate([
-      {opacity:1,transform:'translateY(0) scale(1)'},
-      {opacity:0,transform:'translateY(-5px) scale(.98)'}
+      {opacity:1,translate:'0 0',scale:'1'},
+      {opacity:0,translate:'0 -5px',scale:'.98'}
     ], {duration:650,easing:'cubic-bezier(.4,0,.6,1)'});
-    panels[index].animate([
-      {opacity:0,transform:'translateY(8px) scale(.97)',offset:0},
-      {opacity:0,transform:'translateY(8px) scale(.97)',offset:.24},
-      {opacity:.85,transform:'translateY(2px) scale(.995)',offset:.78},
-      {opacity:1,transform:'translateY(0) scale(1)',offset:1}
+    const arrival = panels[index].animate([
+      {opacity:0,translate:'0 8px',scale:'.97',offset:0},
+      {opacity:0,translate:'0 8px',scale:'.97',offset:.24},
+      {opacity:.85,translate:'0 2px',scale:'.995',offset:.78},
+      {opacity:1,translate:'0 0',scale:'1',offset:1}
     ], {duration:1500,easing:'cubic-bezier(.4,0,.2,1)'});
+    const finish = () => turntable.parentElement.classList.remove('is-turning');
+    arrival.finished.then(finish,finish);
   }
-  turntable.style.setProperty('--home-angle', `${-120 * homeTurn}deg`);
-  turntable.querySelectorAll('.home-face').forEach((face,i) => {
-    face.inert = i !== index;
-    face.setAttribute('aria-hidden',String(i !== index));
+  updateHomeFace(turntable);
+  const face = turntable.querySelector('.home-face:not([inert])');
+  requestAnimationFrame(() => {
+    if (face.isConnected && !face.inert) window.KaoruSenses.mount(face);
   });
-  document.querySelector('.entries-filters').inert = index !== 0;
-  document.querySelector('.sense-caption').hidden = index !== 1;
-  {
-    const face = turntable.querySelectorAll('.home-face')[index];
-    requestAnimationFrame(() => {
-      if (face.isConnected && !face.inert) window.KaoruSenses.mount(face);
-    });
-  }
-  document.querySelector('#home-next-label').textContent = homeViews[(index + 1) % homeViews.length];
   document.querySelector('#home-announcement').textContent = homeViews[index] + ' view';
 }
 function selectHomeView(index) {
@@ -562,7 +638,7 @@ function selectSense(key) {
 }
 
 function backLink(href,label = 'Back to diary') {
-  return `<a class="btn link" href="${href}">${icon('back')} ${esc(label)}</a>`;
+  return `<a class="btn link page-back" href="${href}">${icon('back')} ${esc(label)}</a>`;
 }
 function viewTitle(tag,title,description = '') {
   return `<div class="view-title"><p class="kicker">${esc(tag)}</p><h1>${esc(title)}</h1>${description ? `<p>${esc(description)}</p>` : ''}</div>`;
@@ -590,12 +666,16 @@ function renderCreate(reference) {
       <fieldset class="flow-choices" aria-label="How to start">
         ${createChoices.map(([value,label,hint],i) => `<label class="flow-choice">
           <input type="radio" name="start" value="${value}"${i === 0 ? ' checked' : ''}>
-          <span class="flow-tile"><strong>${label}</strong><small>${hint}</small></span>
+          <span class="flow-tile">
+            <canvas class="sense-model create-option-model" data-sense-model="${({journal:'book',poem:'quill',images:'collage',senses:'scent-bottle'})[value]}" aria-hidden="true"></canvas>
+            <strong>${label}</strong><small>${hint}</small>
+          </span>
         </label>`).join('')}
       </fieldset>
       <button type="submit" class="btn flow-continue">Continue ${icon('arrow')}</button>
     </form>
   </div>`;
+  window.KaoruSenses.mount(main.querySelector('.create-choice-view'));
 }
 function memoryObject(note) {
   const text = `${note.name} ${note.detail}`.toLowerCase();
@@ -612,16 +692,17 @@ function renderSenseSelect(type) {
     ${backLink(route('create',type),'Back to Create New')}
     <h1 class="entries-status">Sense Selection</h1>
     <div class="flow-choices sense-choices">
-      <a class="flow-tile" href="${route('capture',type)}"><strong>Capture a new sense</strong></a>
-      <button class="flow-tile" data-action="show-sense-wheel" aria-expanded="false" aria-controls="saved-sense-wheel"><strong>Reuse an existing sense</strong></button>
+      <a class="flow-tile sense-choice-object" href="${route('capture',type)}"><canvas class="sense-model" data-sense-model="scent-bottle" aria-hidden="true"></canvas><strong>Capture a new sense</strong></a>
+      <button class="flow-tile sense-choice-object" data-action="show-sense-wheel" aria-expanded="false" aria-controls="saved-sense-wheel"><canvas class="sense-model" data-sense-model="sense-archive" aria-hidden="true"></canvas><strong>Reuse an existing sense</strong></button>
       <section id="saved-sense-wheel" class="sense-wheel-panel" hidden aria-label="Saved senses">
-        <p>Scroll to browse your senses</p>
+        <p>Choose a memory to carry with you</p>
         <div class="sense-wheel" tabindex="0" aria-label="Browse saved senses">
-          ${senseRecords().length ? senseRecords().map(note => `<a class="sense-wheel-item" href="${route('captured',note.id)}"><span class="sense-wheel-object" aria-hidden="true"><canvas class="sense-model" data-sense-model="${memoryObject(note)}"></canvas></span><span>${esc(note.name)}</span></a>`).join('') : '<p class="sense-wheel-empty">No saved senses yet. Capture a new sense to start your collection.</p>'}
+          ${senseRecords().length ? senseRecords().map((note,index) => `<a class="sense-wheel-item" href="${route('captured',note.id)}"><span class="sense-wheel-object" aria-hidden="true" style="--bottle-hue:${index * 47}deg"><canvas class="sense-model" data-sense-model="scent-bottle"></canvas></span><span>${esc(note.name)}</span><small>${esc(senses[note.type]?.[0] || 'Memory')}</small></a>`).join('') : '<p class="sense-wheel-empty">No saved senses yet. Capture a new sense to start your collection.</p>'}
         </div>
       </section>
     </div>
   </div>`;
+  window.KaoruSenses.mount(main.querySelector('.sense-choices'));
 }
 function shapeSenseWheel() {
   const wheel = document.querySelector('.sense-wheel');
@@ -638,24 +719,81 @@ function shapeSenseWheel() {
   });
   items.forEach(item => item.classList.toggle('is-centered',item === closest));
 }
-function showSenseWheel() {
+async function showSenseWheel() {
   const panel = document.querySelector('#saved-sense-wheel');
-  if (!panel.hidden) return;
-  const reveal = () => {
-    panel.hidden = false;
-    panel.closest('.sense-choices').classList.add('is-browsing');
-    document.querySelector('[data-action="show-sense-wheel"]').setAttribute('aria-expanded','true');
-    const wheel = panel.querySelector('.sense-wheel');
-    wheel.addEventListener('scroll',shapeSenseWheel,{passive:true});
-    window.KaoruSenses.mount(panel);
-    requestAnimationFrame(shapeSenseWheel);
-  };
-  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { reveal(); return; }
-  if (document.documentElement.classList.contains('reuse-transition')) return;
-  document.documentElement.classList.add('reuse-transition');
-  const transition = document.startViewTransition(reveal);
-  transition.finished.finally(() => document.documentElement.classList.remove('reuse-transition'));
+  if (!panel || !panel.hidden) return;
+  const choices = panel.closest('.sense-choices');
+  const box = choices.querySelector('[data-action="show-sense-wheel"]');
+  const model = box.querySelector('canvas');
+  const before = box.getBoundingClientRect();
+  panel.hidden = false;
+  choices.classList.add('is-browsing','is-unpacking');
+  box.setAttribute('aria-expanded','true');
+  window.KaoruSenses.mount(choices);
+  const items = [...panel.querySelectorAll('.sense-wheel-item')];
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    model.dataset.senseModel = 'sense-archive-open';
+    window.KaoruSenses.mount(choices);
+    choices.classList.remove('is-unpacking');
+    return;
+  }
+  const after = box.getBoundingClientRect();
+  const origin = model.getBoundingClientRect();
+  const x = origin.left + origin.width / 2;
+  const y = origin.top + origin.height * .40;
+  const animations = [];
+  const centerX = window.innerWidth / 2 - (origin.left + origin.width / 2);
+  const centerY = window.innerHeight / 2 - (origin.top + origin.height / 2);
+  const centered = `translate(${centerX}px,${centerY}px) scale(1)`;
+  const moving = box.animate([
+    {transform:`translate(${before.left + before.width/2 - after.left - after.width/2}px,${before.top - after.top}px) scale(1)`},
+    {transform:`translate(${centerX}px,${centerY}px) scale(1.04)`,offset:.8},
+    {transform:centered}
+  ],{duration:1400,easing:'cubic-bezier(.4,0,.2,1)',fill:'both'});
+  animations.push(moving);
+  // Every bottle emerges from the centered box, hovers, then fans into its place.
+  items.forEach((item,index) => {
+    const rect = item.getBoundingClientRect();
+    const dx = x - rect.left - rect.width / 2;
+    const dy = y - rect.top - 65;
+    const direction = index % 2 ? 1 : -1;
+    animations.push(item.animate([
+      {opacity:0,transform:`translate(${dx}px,${dy+35}px) scale(.12) rotate(${direction*9}deg)`},
+      {opacity:1,transform:`translate(${dx}px,${dy-70}px) scale(.65) rotate(${direction*-5}deg)`,offset:.32},
+      {opacity:1,transform:`translate(${dx+direction*25}px,${dy-90}px) scale(.85) rotate(${direction*3}deg)`,offset:.53},
+      {opacity:1,transform:'translate(0,-10px) scale(1.02) rotate(-1deg)',offset:.88},
+      {opacity:1,transform:'translate(0,0) scale(1) rotate(0deg)'}
+    ],{duration:3300,delay:4400+Math.min(index,10)*450,easing:'cubic-bezier(.4,0,.2,1)',fill:'both'}));
+    item.querySelectorAll(':scope > span:not(.sense-wheel-object), :scope > small').forEach(label => {
+      animations.push(label.animate([{opacity:0},{opacity:1}],{duration:800,delay:6800+Math.min(index,10)*450,fill:'both'}));
+    });
+  });
+  try {
+    await moving.finished;
+    if (!choices.isConnected) return;
+    model.dataset.senseModel = 'sense-archive-open';
+    window.KaoruSenses.mount(choices);
+    const opening = model.animate([
+      {opacity:.6,translate:'0 8px',scale:'.97'},
+      {opacity:1,translate:'0 -8px',scale:'1.03',offset:.65},
+      {opacity:1,translate:'0 0',scale:'1'}
+    ],{duration:1200,easing:'ease-in-out'});
+    animations.push(opening);
+    await opening.finished;
+    if (!choices.isConnected) return;
+    const slideUp = box.animate([
+      {transform:centered,offset:0},
+      {transform:centered,offset:.22},
+      {transform:'translate(0,0) scale(1)',offset:1}
+    ],{duration:1600,easing:'cubic-bezier(.4,0,.2,1)',fill:'both'});
+    animations.push(slideUp);
+    await Promise.allSettled(animations.map(animation => animation.finished));
+  } finally {
+    animations.forEach(animation => animation.cancel());
+    choices.classList.remove('is-unpacking');
+  }
 }
+
 function renderCapture(type) {
   const draft = senseDraft;
   main.innerHTML = `<div class="wrap view" data-node-id="20:291">
@@ -734,10 +872,10 @@ function renderReuseSenses() {
     ${notes.length ? `<div class="index-grid">${notes.map(note => `<a class="index-card sense-record" href="${route('captured',note.id)}"><div><p class="eyebrow">${senses[note.type]?.[0] || 'Memory'}</p><h3>${esc(note.name)}</h3></div>${icon('arrow')}</a>`).join('')}</div>` : empty('No senses yet','Capture a detail to find it here.',backLink('#capture','Capture a sense'))}
   </div>`;
 }
-function renderCaptured(id) {
+function renderCaptured(id, from) {
   const note = senseRecords().find(item => item.id === id);
   main.innerHTML = `<div class="wrap view choice-view sense-result-view" data-node-id="24:457">
-    ${backLink('#sense-select','Back to Sense Selection')}
+    ${from === 'scents' ? backLink('#scents','Back to full list') : backLink('#sense-select','Back to Sense Selection')}
     ${note ? `${senseArtwork(note.types || [note.type],note)}
       <div class="captured-sense"><h1>${note.detail ? 'Senses captured.' : 'Sense ready.'}</h1><p class="captured-sense-name">${esc(note.name)}</p>
         ${note.detail ? `<p>${esc(note.detail)}</p>` : ''}
@@ -753,10 +891,14 @@ function openEntry(id, tab) {
   go('entry',id);
 }
 function renderIndex() {
-  const scents = allScents().filter(item => item.count);
-  main.innerHTML = `<div class="wrap view">${backLink('#diary')}${viewTitle('Browse by scent','Scent index','Find the pages that share a scent, even if they were made months apart.')}
-    ${scents.length ? `<div class="index-grid">${scents.map(item => `<article class="index-card"><a href="${route('scent',item.key)}"><p class="eyebrow">${item.count} ${item.count === 1 ? 'scene' : 'scenes'}</p><h3>${esc(item.label)}</h3></a>${iconButton('bookmark-scent',hasScent(item.key) ? 'Remove scent bookmark' : 'Bookmark scent',item.key,hasScent(item.key) ? 'saved' : 'save')}</article>`).join('')}</div>` : empty('No scents yet','Add a scent to a page to find it here.')}
+  const scents = senseRecords();
+  main.innerHTML = `<div class="wrap view scent-list-view">${backLink('#diary/senses','Back to senses')}
+    <h1 class="scent-list-title">Full list</h1>
+    <div class="scent-full-list" role="region" tabindex="0" aria-label="All saved senses">
+      ${scents.length ? scents.map(note => `<a class="scent-list-item" href="${route('captured',note.id)}/scents"><span class="sense-wheel-object" aria-hidden="true"><canvas class="sense-model" data-sense-model="${memoryObject(note)}"></canvas></span><span>${esc(note.name)}</span>${icon('arrow')}</a>`).join('') : empty('No senses yet','Capture a sense to start your collection.')}
+    </div>
   </div>`;
+  window.KaoruSenses.mount(main.querySelector('.scent-full-list'));
 }
 function renderScent(key) {
   const info = allScents().find(item => item.key === key);
@@ -848,7 +990,7 @@ function poemPanel() {
     ${field('poem','Your poem',active.poem,{placeholder:'Write or paste your lines…',area:true,tall:true,max:2000})}
     ${active.mode === 'journal' ? `<div class="actions">${button('redraft','Try another draft','ghost')}<span class="demo-note">Drafts use sample writing patterns in this prototype.</span></div>` : ''}
     <div class="editor-actions">
-      <div class="actions">${button('step-back','Back','ghost','','back')}${button('save-draft','Save & exit','ghost')}</div>
+      <div class="actions">${button('save-draft','Save & exit','ghost')}</div>
       <div class="actions">${button('save-poem','Save poem only','ghost')}${button('approve-poem','Continue to images','primary','','arrow')}</div>
     </div>
   </section>`;
@@ -876,7 +1018,7 @@ function mediaPanel() {
     <p class="demo-note">Image generation is simulated with a small sample library. Select images to include, or use your own.</p>
     ${options.length ? `<div class="options">${options.map(imageOption).join('')}</div>` : ''}
     <div class="editor-actions">
-      <div class="actions">${button('step-back','Back','ghost','','back')}${button('save-draft','Save & exit','ghost')}</div>
+      <div class="actions">${button('save-draft','Save & exit','ghost')}</div>
       <div class="actions">
         ${active.uploads.length && active.selected.some(id => artworkById(id)) ? button('uploads-only','Use uploads only','ghost') : ''}
         ${button('compose',active.selected.length ? 'Compose with selected' : 'Compose scene','primary','','arrow')}
@@ -914,15 +1056,17 @@ function collagePanel() {
 }
 const journalFileExtensions = ['txt','md','markdown','doc','docx','rtf','odt'];
 function renderWritingChoice() {
+  if (active.stage === 'import') { renderOwnWriting(); return; }
   const uploading = active.stage === 'import';
   const label = active.mode === 'images' ? 'Collages' : active.mode === 'poem' ? 'Poem' : 'Journal';
   const files = active.sourceFiles?.length ? active.sourceFiles : active.mode === 'images' ? active.uploads : [];
   main.innerHTML = `<div class="wrap view writing-choice-view">
-    ${uploading ? button('writing-choice','Back to choices','link','','back') : backLink('#create','Back to Create New')}
+    ${uploading ? button('writing-choice','Back to choices','link','','back') : active.journalPoemFlow && active.mode === 'poem' ? button('back-to-journal','Back to journal','link','','back') : backLink('#create','Back to Create New')}
+    ${active.mode === 'journal' ? `<input id="choice-upload" type="file" accept="${journalFileExtensions.map(ext => '.' + ext).join(',')}" multiple hidden>` : ''}
     <div class="writing-object-scene${uploading && !files.length ? ' upload-centered' : ''}">
       <h1>${label}</h1>
       ${uploading ? '' : `<button class="writing-object" data-action="writing-prompt"><canvas class="sense-model" data-sense-model="typewriter" aria-hidden="true"></canvas><span>Write Prompt</span></button>`}
-      ${uploading ? `<div class="writing-object upload-object"><label class="upload-model"><canvas class="sense-model" data-sense-model="folder" aria-hidden="true"></canvas><input aria-label="Upload files" id="choice-upload" type="file" ${active.mode === 'journal' ? `accept="${journalFileExtensions.map(ext=>`.${ext}`).join(',')}"` : ''} multiple></label><span>Upload${active.mode === 'journal' ? '<small class="upload-types">TXT · MD · DOC · DOCX · RTF · ODT</small>' : ''}</span></div>` : `<button class="writing-object" data-action="writing-upload"><canvas class="sense-model" data-sense-model="folder" aria-hidden="true"></canvas><span>Upload${active.mode === 'journal' ? '<small class="upload-types">TXT · MD · DOC · DOCX · RTF · ODT</small>' : ''}</span></button>`}
+      ${uploading ? `<div class="writing-object upload-object"><label class="upload-model"><canvas class="sense-model" data-sense-model="folder" aria-hidden="true"></canvas><input aria-label="Upload files" id="choice-upload" type="file" ${active.mode === 'journal' ? `accept="${journalFileExtensions.map(ext=>`.${ext}`).join(',')}"` : ''} multiple></label><span>${active.mode === 'journal' ? 'Upload' : 'Upload/write your own'}${active.mode === 'journal' ? '<small class="upload-types">TXT · MD · DOC · DOCX · RTF · ODT</small>' : ''}</span></div>` : `<button class="writing-object" data-action="writing-upload"><canvas class="sense-model" data-sense-model="folder" aria-hidden="true"></canvas><span>${active.mode === 'journal' ? 'Upload' : 'Upload/write your own'}${active.mode === 'journal' ? '<small class="upload-types">TXT · MD · DOC · DOCX · RTF · ODT</small>' : ''}</span></button>`}
       ${uploading && files.length ? `<div class="imported-papers" role="region" tabindex="0" aria-label="Uploaded file previews. Scroll to browse.">${files.map(file=>`<article class="imported-paper">${file.src ? `<img src="${esc(file.src)}" alt="${esc(file.name)}">` : `<p>${esc(file.preview || 'Original file attached.')}</p>`}<span>${esc(file.name)}</span></article>`).join('')}</div>` : ''}
     </div>
     ${uploading ? `<button class="btn flow-continue" data-action="writing-open" ${files.length ? '' : 'disabled'}>Continue ${icon('arrow')}</button>` : ''}
@@ -942,6 +1086,24 @@ function renderWritingChoice() {
     wheel.addEventListener('scroll',shape,{passive:true});
     requestAnimationFrame(shape);
   }
+}
+function renderOwnWriting() {
+  const key = modes[active.mode][2];
+  const label = active.mode === 'images' ? 'Write your idea' : active.mode === 'poem' ? 'Write your poem' : 'Write your journal';
+  main.innerHTML = `<div class="wrap view own-writing-view">
+    ${button('writing-choice','Back to choices','link','','back')}
+    <h1>${active.mode === 'journal' ? 'Upload' : 'Upload/write your own'}</h1>
+    <div class="own-writing-layout${active.mode === 'journal' ? ' upload-only-layout' : ''}">
+      <section class="own-file-choice"><label class="own-upload-label"><canvas class="sense-model" data-sense-model="folder" aria-hidden="true"></canvas><span>Upload a file</span><input id="choice-upload" aria-label="Upload a file" type="file" ${active.mode === 'images' ? '' : `accept="${journalFileExtensions.map(ext => '.' + ext).join(',')}"`} multiple></label>
+        <p>${active.mode === 'images' ? 'Bring an image or a text file.' : 'TXT · MD · DOC · DOCX · RTF · ODT'}</p>
+        <div class="own-file-list">${(active.sourceFiles || []).map(file => `<p>${esc(file.name)}</p>`).join('')}</div>
+      </section>
+      ${active.mode !== 'journal' ? `<span class="own-writing-or">or</span>
+      <section><label class="own-writing-label" for="own-writing">${label}</label><div class="journal-writing-sheet"><textarea id="own-writing" aria-label="${label}" data-field="${key}" maxlength="2400" placeholder="Write or paste your words here…">${esc(active[key])}</textarea></div></section>` : ''}
+    </div>
+    <button class="btn link own-writing-next" data-action="writing-open" ${active.mode === 'journal' && !active.sourceFiles?.length ? 'disabled' : ''}>Continue ${icon('arrow')}</button>
+  </div>`;
+  window.KaoruSenses.mount(main.querySelector('.own-file-choice'));
 }
 let attachmentDatabase;
 function openAttachments() {
@@ -984,7 +1146,7 @@ function attachmentLinks(entry) {
 async function importChoiceFiles(input) {
   const target = active, key = modes[target.mode][2], files = [...input.files];
   if (!files.length) return;
-  if (target.mode === 'journal' && files.some(file => !journalFileExtensions.some(ext => file.name.toLowerCase().endswith(`.${ext}`)))) {
+  if (target.mode !== 'images' && files.some(file => !journalFileExtensions.some(ext => file.name.toLowerCase().endswith(`.${ext}`)))) {
     message('Please upload text documents: TXT, Markdown, DOC, DOCX, RTF, or ODT.');
     input.value = '';
     return;
@@ -1006,7 +1168,7 @@ async function importChoiceFiles(input) {
     if (active !== target) return;
     await storeAttachments(items);
     if (active !== target) return;
-    const previous={sourceFiles:target.sourceFiles,uploads:[...target.uploads],selected:[...target.selected],[key]:target[key]};
+    const previous={stage:target.stage,sourceFiles:target.sourceFiles,uploads:[...target.uploads],selected:[...target.selected],[key]:target[key]};
     target.sourceFiles=[...(target.sourceFiles || []),...items.map(item=>item.note)];
     const text=items.map(item=>item.text).filter(Boolean).join('\n\n');
     const combined=[target[key],text].filter(Boolean).join('\n\n');
@@ -1016,6 +1178,7 @@ async function importChoiceFiles(input) {
       target.uploads.push(...pictures);
       target.selected.push(...pictures.slice(0,Math.max(0,3-target.selected.length)).map(item=>item.id));
     }
+    if (target.mode === 'journal') target.stage = 'start';
     if (!rememberDraft()) Object.assign(target,previous);
     render();
   } catch { message('The files could not be saved. Check available browser storage and try again.'); }
@@ -1061,9 +1224,36 @@ function updateJournalObjects() {
 }
 
 let journalAudio;
-function playTypewriterClick() {
+async function playHomeBell() {
   try {
-    if (!journalAudio || journalAudio.state !== 'running') return;
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    journalAudio ||= new Audio();
+    await journalAudio.resume();
+    const now = journalAudio.currentTime;
+    // A clear fundamental with quiet, quickly fading bell overtones.
+    [[1046.5,.075,.8],[2093,.025,.45],[2920,.009,.22]].forEach(([frequency,volume,decay]) => {
+      const tone = journalAudio.createOscillator(), gain = journalAudio.createGain();
+      tone.type = 'sine';
+      tone.frequency.value = frequency;
+      gain.gain.setValueAtTime(0,now);
+      gain.gain.linearRampToValueAtTime(volume,now + .004);
+      gain.gain.exponentialRampToValueAtTime(.0001,now + decay);
+      tone.connect(gain).connect(journalAudio.destination);
+      tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+      tone.start(now); tone.stop(now + decay + .02);
+    });
+  } catch {}
+}
+async function playTypewriterClick(unlock = false) {
+  try {
+    if (unlock) {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      journalAudio ||= new Audio();
+      if (journalAudio.state !== 'running') await journalAudio.resume();
+    }
+    if (journalAudio?.state !== 'running') return;
     const now = journalAudio.currentTime, oscillator = journalAudio.createOscillator(), gain = journalAudio.createGain();
     oscillator.type = 'triangle';
     oscillator.frequency.setValueAtTime(180,now);
@@ -1115,6 +1305,148 @@ function setJournalFocus(expanded) {
   view.querySelector('.journal-flow-footer').inert = expanded;
   view.querySelector('.journal-flow-next').inert = expanded;
 }
+const poemStyles = {
+  Lyrical:{
+    free:['The room held its breath around me.','I kept its quiet in the folds of my coat.','A sliver of the afternoon stayed.','It slipped between the pages when I got home.','The light thinned into threads.','I carried one until it frayed.'],
+    couplets:['I let the silence settle there,','A little warmth within the air.','The afternoon was folded small,','A slip of light against the wall.','I took a thread of it with me,','And kept it where no one could see.']
+  },
+  Minimal:{
+    free:['I stopped.','The room was still.','One detail stayed.','The rest went on.','A breath.','Then the door.'],
+    couplets:['The room was still.','The distant hill.','One breath. One door.','I asked for nothing more.','The light went low.','I let it go.']
+  },
+  Dreamlike:{
+    free:['The door opened into another afternoon.','A little sky had settled in my pocket.','The clock folded itself into a bird.','It perched where the silence used to be.','By night the room had turned to water.','I walked home with the moon in my shoes.'],
+    couplets:['The clock took flight above the stair,','And left a feather in the air.','The evening folded into blue,','A door the moon came drifting through.','The windows floated down the stream,','I caught one corner of the dream.']
+  }
+};
+function poemSetup(settings = {}) {
+  return `<fieldset class="poem-setup" hidden>
+    <legend class="entries-status">Initial poem settings</legend>
+    <label>Length <select name="poem-length" data-poem-option>${[4,6,8].map(length => `<option value="${length}"${settings.length === length ? ' selected' : ''}>${length} lines</option>`).join('')}</select></label>
+    <label>Rhyme <select name="poem-rhyme" data-poem-option><option value=""${!settings.rhyme ? ' selected' : ''}>No preference</option><option value="free"${settings.rhyme === 'free' ? ' selected' : ''}>Free verse</option><option value="couplets"${settings.rhyme === 'couplets' ? ' selected' : ''}>Rhyming couplets</option></select></label>
+    <fieldset class="poem-style-options"><legend>Style keywords</legend>
+      ${Object.keys(poemStyles).map(style => `<label><input type="checkbox" name="poem-style" value="${style}" data-poem-option${settings.styles?.includes(style) ? ' checked' : ''}><span>${style}</span></label>`).join('')}
+    </fieldset>
+  </fieldset>`;
+}
+function readPoemSetup() {
+  const setup = main.querySelector('.poem-setup');
+  return {
+    length:setup.querySelector('[name="poem-length"]').value === '' ? null : Math.min(40,Math.max(1,Math.round(Number(setup.querySelector('[name="poem-length"]').value) || 6))),
+    rhyme:setup.querySelector('[name="poem-rhyme"]').value,
+    styles:[...setup.querySelectorAll('[name="poem-style"]:checked')].map(input => input.value),
+    ...(setup.querySelector('[name="poem-tone"]') ? {tone:setup.querySelector('[name="poem-tone"]:checked')?.value || '',freedom:setup.querySelector('[name="poem-freedom-auto"]')?.checked ? null : Number(setup.querySelector('[name="poem-freedom"]').value)} : {})
+  };
+}
+function poemPromptSettings(settings = {}) {
+  return `<fieldset class="poem-setup poem-prompt-settings">
+        <legend class="entries-status">Generate poem settings</legend>
+        <label>Poetic style<select name="poem-rhyme" data-poem-option>
+          <option value=""${!settings.rhyme ? ' selected' : ''}>No preference</option><option value="free"${settings.rhyme === 'free' ? ' selected' : ''}>Free verse</option><option value="couplets"${settings.rhyme === 'couplets' ? ' selected' : ''}>Rhyming couplets</option>
+        </select></label>
+        <fieldset class="poem-tone-options"><legend>Emotional tone</legend>
+          ${['','Melancholic','Hopeful','Dreamy'].map(tone => `<label><input type="radio" name="poem-tone" value="${tone}" data-poem-option${(settings.tone || '') === tone ? ' checked' : ''}><span>${tone || 'None'}</span></label>`).join('')}
+        </fieldset>
+        <div class="poem-freedom-setting"><div class="poem-setting-heading"><span>Creative freedom</span><label class="poem-auto"><input type="checkbox" name="poem-freedom-auto" data-poem-option${settings.freedom == null ? ' checked' : ''}> No preference</label></div><span class="poem-freedom"><small>Subtle</small><input type="range" name="poem-freedom" aria-label="Creative freedom" min="0" max="100" value="${settings.freedom ?? 50}" data-poem-option${settings.freedom == null ? ' disabled' : ''}><small>Bold</small></span></div>
+        <label class="poem-length-setting">Number of lines<input type="number" name="poem-length" min="1" max="40" step="1" placeholder="Auto" value="${settings.length ?? ''}" data-poem-option><small>Leave blank for no preference · 1–40 lines</small></label>
+      </fieldset>`;
+}
+function renderPoemPrompt() {
+  const settings = active.poemSettings || {};
+  main.innerHTML = `<div class="wrap view poem-prompt-view">
+    ${button('writing-choice','Back to choices','link','','back')}
+    <div class="poem-prompt-layout">
+      <section class="poem-prompt-writing">
+        <label for="poem-prompt">Describe what you want for your poem.<br><span>e.g. a topic + description</span></label>
+        <div class="journal-writing-sheet">
+          <textarea id="poem-prompt" data-field="prompt" maxlength="3000" placeholder="A memory, a place, a feeling…">${esc(active.prompt)}</textarea>
+        </div>
+      </section>
+      <span class="poem-prompt-or">or/add</span>
+      ${poemPromptSettings(settings)}
+    </div>
+    <button class="btn poem-prompt-next" type="button" data-action="generate-prompt-poem" aria-label="Generate poem">${icon('arrow')}</button>
+    <p class="demo-note poem-prompt-note">Preview uses sample writing patterns.</p>
+  </div>`;
+}
+function poemRevisionOptions() {
+  const settings = active.poemRevision || {};
+  const select = (key,label,options) => `<label>${label}<select data-poem-revision="${key}">${options.map(([value,text]) => `<option value="${value}"${settings[key] === value ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
+  return `<div class="poem-revision-options">
+    ${select('focus','What should change?', [['imagery','Refresh the imagery'],['concise','Make the language leaner'],['echo','Add a recurring phrase']])}
+    ${select('scope','Where to revise', [['all','Throughout the poem'],['opening','Opening two lines'],['ending','Closing two lines']])}
+    ${select('breaks','Line breaks', [['keep','Keep the current rhythm'],['short','Shorter, breathing lines'],['flow','Longer, flowing lines']])}
+    <label>Words to carry through<input data-poem-revision="keep" maxlength="120" placeholder="A phrase you want to preserve" value="${esc(settings.keep || '')}"><small>Lines containing this phrase stay untouched.</small></label>
+  </div>`;
+}
+function revisePromptPoem() {
+  const settings = active.poemRevision || {};
+  active.previousPoem = active.poem;
+  const lines = active.poem.split('\n');
+  const keep = (settings.keep || '').trim().toLowerCase();
+  const imagery = poemStyles.Dreamlike.free;
+  active.poem = lines.flatMap((line,i) => {
+    if (!line.trim() || (keep && line.toLowerCase().includes(keep)) || (settings.scope === 'opening' && i > 1) || (settings.scope === 'ending' && i < lines.length-2)) return [line];
+    let revised = line;
+    if (settings.focus === 'concise') revised = line.replace(/\b(a little|a small|very|really|just|still)\s+/gi,'').replace(/\bI kept\b/g,'I held');
+    else if (settings.focus === 'echo') revised = `${line.replace(/[.!?]+$/,'')} — ${keep || 'it stays with me'}.`;
+    else revised = imagery[(i + active.version) % imagery.length];
+    if (settings.breaks === 'short') { const words = revised.split(/\s+/); const middle = Math.ceil(words.length/2); return [words.slice(0,middle).join(' '),words.slice(middle).join(' ')].filter(Boolean); }
+    return [revised];
+  }).join('\n');
+  if (settings.breaks === 'flow') {
+    const revised = active.poem.split('\n');
+    active.poem = revised.reduce((out,line,i) => {
+      const inScope = index => settings.scope === 'opening' ? index < 2 : settings.scope === 'ending' ? index >= revised.length-2 : true;
+      if (i % 2 && out.length && inScope(i) && inScope(i-1) && !(keep && (line.toLowerCase().includes(keep) || out.at(-1).toLowerCase().includes(keep)))) out[out.length-1] += ' ' + line;
+      else out.push(line);
+      return out;
+    },[]).join('\n');
+  }
+  active.version++;
+  advance('poem');
+}
+function renderPromptPoem() {
+  const editing = active.stage === 'poem-edit';
+  main.innerHTML = `<div class="wrap view prompt-poem-view${editing ? '' : ' is-revealing'}">
+    ${button('back-poem-prompt','Back to prompt','link','','back')}
+    <div class="prompt-poem-layout">
+      <section class="prompt-poem-paper" aria-label="Your poem"><h1>Your poem</h1>
+        ${editing ? `<textarea aria-label="Edit your poem" data-field="poem" maxlength="6000">${esc(active.poem)}</textarea>` : `<p class="prompt-poem-reveal" aria-label="${esc(active.poem)}"></p>`}
+        ${editing ? button('finish-prompt-edit','Done editing','link') : button('finish-poem-reveal','Show full poem','link reveal-skip')}
+        ${!editing ? button('edit-prompt-poem','Edit words','link poem-edit-left') : ''}
+      </section>
+      <aside class="prompt-poem-tuning"${editing ? '' : ' inert'}><h2>Fine-tune your poem</h2>
+        ${poemRevisionOptions()}
+        ${active.previousPoem ? button('undo-poem-revision','Undo last revision','link') : ''}
+        <p class="demo-note">Preview revisions use sample imagery and simple text edits.</p>
+      </aside>
+      <div class="poem-regenerate-side"><button class="btn link" type="button" data-action="regenerate-prompt-poem">Regenerate ${icon('arrow')}</button><button class="btn link poem-to-images" type="button" data-action="approve-poem">Looks good, to images ${icon('arrow')}</button></div>
+    </div>
+    <div class="prompt-poem-actions">${button('save-poem','Save poem','link')}</div>
+  </div>`;
+  if (editing) return;
+  const output = main.querySelector('.prompt-poem-reveal');
+  const text = active.poem;
+  const start = performance.now();
+  const finish = () => {
+    if (!output.isConnected) return;
+    output.textContent = text;
+    main.querySelector('.prompt-poem-view').classList.remove('is-revealing');
+    main.querySelector('.prompt-poem-tuning').inert = false;
+    main.querySelector('.reveal-skip').hidden = true;
+  };
+  main.querySelector('.reveal-skip').onclick = finish;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { finish(); return; }
+  const reveal = time => {
+    if (!output.isConnected || !main.querySelector('.prompt-poem-view.is-revealing')) return;
+    const count = Math.min(text.length,Math.floor((time-start)/38));
+    output.textContent = text.slice(0,count);
+    if (count < text.length) requestAnimationFrame(reveal);
+    else finish();
+  };
+  requestAnimationFrame(reveal);
+}
 function renderJournalFlow() {
   const stage = active.stage;
   const editing = stage === 'poem-edit';
@@ -1141,9 +1473,9 @@ function renderJournalFlow() {
         <button type="button" class="journal-focus-done" data-action="journal-focus-done">Done writing</button>
         <textarea id="journal" aria-label="Journal content" data-field="journal" maxlength="2400" placeholder="Journal content…">${esc(active.journal)}</textarea>
       </section>` : stage === 'journal-choice' ? `<div class="journal-paths" aria-label="Choose what to create">
-        <button class="journal-path" data-action="journal-path" data-value="poem" aria-pressed="false">Generate<br>poem?</button>
+        <button class="journal-path" data-action="journal-path" data-value="poem" aria-pressed="false">Create<br>poem</button>
         <button class="journal-path" data-action="journal-path" data-value="images" aria-pressed="false">Skip to<br>image</button>
-        <div class="journal-path-detail"><p role="status"></p><button type="button" class="btn link" data-action="journal-change-path">Change choice</button></div>
+        <div class="journal-path-detail" inert><p role="status"></p>${poemSetup(active.poemSettings)}<button type="button" class="btn link" data-action="journal-change-path">Change choice</button></div>
       </div>` : `<div class="journal-poem-preview">${editing ? `<textarea aria-label="Edit poem" data-field="poem" maxlength="2000">${esc(active.poem)}</textarea>` : `<p class="poem-reveal" aria-label="${esc(active.poem)}"></p>`}</div>`}
       <div class="journal-flow-next">
         ${poem ? button(editing ? 'journal-finish-edit' : 'journal-edit-poem',editing ? 'Done' : 'edit?','link') : ''}
@@ -1233,6 +1565,8 @@ function renderWizard(id) {
     active = structuredClone(draft);
   }
   if (active.stage === 'choose' || active.stage === 'import') { renderWritingChoice(); return; }
+  if (['poem','journal'].includes(active.mode) && ['poem','poem-edit'].includes(active.stage) && active.poemSettings) { renderPromptPoem(); return; }
+  if (['poem','journal'].includes(active.mode) && active.stage === 'poem-prompt') { renderPoemPrompt(); return; }
   if (active.mode === 'journal' && ['start','journal-choice','poem','poem-edit'].includes(active.stage)) { renderJournalFlow(); return; }
   const config = {
     start:active.mode === 'journal' ? ['Journal','Write a memory or import a text file.',startPanel]
@@ -1245,13 +1579,13 @@ function renderWizard(id) {
   const stage = active.stage;
   const [title,desc,panel] = config[stage];
   main.innerHTML = `<div class="wrap view"><div class="wizard ${stage === 'collage' ? 'wide' : ''}">
-    ${button('save-draft','Diary','link','','back')}${viewTitle(active.editOf ? 'Edit a saved page' : 'Create a page',title,desc)}
+    ${button('step-back','Back','link','','back')}${viewTitle(active.editOf ? 'Edit a saved page' : 'Create a page',title,desc)}
     <div class="progress" aria-label="Creation progress">${steps.filter(([key]) => !(key === 'poem' && (active.mode === 'images' || active.skippedPoem))).map(([key,label]) => `<span${stage === key ? ' class="current" aria-current="step"' : ''}>${label}</span>`).join('')}</div>
     ${panel()}
   </div></div>`;
 }
 function render(focus = false) {
-  const [page,id] = locate();
+  const [page,id,from] = locate();
   if (active && (page !== 'edit' || id !== active.id)) {
     rememberDraft();
     active = null;
@@ -1262,13 +1596,13 @@ function render(focus = false) {
   else if (page === 'capture') renderCapture(id);
   else if (page === 'name-sense') renderSenseNaming();
   else if (page === 'reuse-sense') renderReuseSenses();
-  else if (page === 'captured') renderCaptured(id);
+  else if (page === 'captured') renderCaptured(id,from);
   else if (page === 'edit') renderWizard(id);
   else if (page === 'entry') renderDetail(id);
   else if (page === 'scents') renderIndex();
   else if (page === 'scent') renderScent(id);
   else if (page === 'saved') renderSaved();
-  else renderDiary();
+  else renderDiary(id);
   const sphere = main.querySelector('.sense-artwork');
   if (sphere?.querySelector('.sense-model')) window.KaoruSenses.mount(sphere);
   if (focus) { window.scrollTo(0,0); main.focus({preventScroll:true}); }
@@ -1338,8 +1672,29 @@ function advance(stage) {
   render(true);
 }
 function draftPoem() {
-  const source = active.journal.trim().split(/[.!?\n]/)[0].split(/\s+/).slice(0,10).join(' ');
+  const source = (active.mode === 'poem' || active.journalPoemFlow ? active.prompt : active.journal).trim().split(/[.!?\n]/)[0].split(/\s+/).slice(0,10).join(' ');
   const scent = (active.smell.trim() || active.scent.trim()).replace(/[.!?]+$/,'');
+  if (active.poemSettings) {
+    const {length,rhyme,styles,tone,freedom} = active.poemSettings;
+    const form = rhyme === 'couplets' ? 'couplets' : 'free';
+    const selected = (styles || []).filter(style => Object.hasOwn(poemStyles,style));
+    const promptStyle = freedom != null && freedom < 30 ? 'Minimal' : tone === 'Dreamy' || freedom > 70 ? 'Dreamlike' : 'Lyrical';
+    const sets = (selected.length ? selected : [promptStyle]).map(style => poemStyles[style][form]);
+    const memory = source || (tone === 'Hopeful' ? 'The morning opened like a door' : tone === 'Dreamy' ? 'I followed the moon into a quiet room' : 'The room grew quiet');
+    const first = form === 'couplets'
+      ? [`${memory} — a moment in the light,`, scent ? `With ${scent} lingering into night.` : 'I held it as the day slipped into night.']
+      : [`${memory}.`, scent ? `The air still held ${scent}.` : 'A small detail stayed with me.'];
+    const lineCount = Number.isFinite(length) && length > 0 ? Math.min(40,Math.max(1,Math.round(length))) : 6;
+    const pairs = Array.from({length:Math.ceil(lineCount / 2)},(_,i) => i).flatMap(offset => sets.map(set => {
+      const start = ((active.version + offset) % 3) * 2;
+      return set.slice(start,start + 2);
+    }));
+    if (tone === 'Hopeful') first[1] = form === 'couplets' ? 'And found a little dawn beyond the night.' : 'Something new was waiting to begin.';
+    if (tone === 'Melancholic') first[1] = form === 'couplets' ? 'Your absence lingered softly in the night.' : 'I kept the space where you had been.';
+    active.poem = [...first,...pairs.flat()].slice(0,lineCount).join('\n');
+    active.version++;
+    return;
+  }
   const patterns = scent ? [
     [source + '.', 'The air still held ' + scent + '.', 'I carried a little of it home.'],
     ['There was ' + scent + ' in the air.', source + '.', 'Some things stay after the room goes quiet.'],
@@ -1518,10 +1873,90 @@ function carryLine(value) {
   const line = splitLines(itemById(id).poem)[Number(index)];
   if (line) newDraft({parentId:id,note:line.slice(0,110)});
 }
+const assistantPanel = document.querySelector('#assistant-panel');
+const assistantToggle = document.querySelector('.assistant-toggle');
+const assistantForm = document.querySelector('#assistant-form');
+const assistantEndpoint = '/api/writing-assistant';
+let assistantAvailable = false;
+let assistantRequest = null;
+function assistantStatus(text) {
+  assistantForm.querySelector('.assistant-status').textContent = text;
+}
+async function setAssistantOpen(open) {
+  assistantPanel.hidden = !open;
+  assistantToggle.setAttribute('aria-expanded',String(open));
+  if (!open) {
+    assistantRequest?.abort();
+    assistantToggle.focus({preventScroll:true});
+    return;
+  }
+  assistantPanel.querySelector('.assistant-close').focus({preventScroll:true});
+  assistantForm.querySelector('.assistant-use-draft').hidden = !active?.poem?.trim() && !active?.journal?.trim();
+  const submit = assistantForm.querySelector('.assistant-submit');
+  submit.disabled = true;
+  assistantStatus('Checking OpenAI connection…');
+  assistantRequest?.abort();
+  const request = new AbortController();
+  assistantRequest = request;
+  try {
+    const response = await fetch(assistantEndpoint,{cache:'no-store',signal:request.signal});
+    assistantAvailable = response.ok && (await response.json()).configured === true;
+  } catch {
+    if (request.signal.aborted) return;
+    assistantAvailable = false;
+  } finally {
+    if (assistantRequest === request) assistantRequest = null;
+  }
+  if (request.signal.aborted) return;
+  submit.disabled = !assistantAvailable;
+  assistantStatus(assistantAvailable ? '' : 'To use writing help, set OPENAI_API_KEY and restart the local preview.');
+}
+async function requestWritingHelp(form) {
+  const fields = new FormData(form);
+  const source = String(fields.get('source')).trim();
+  if (!assistantAvailable || assistantRequest || !source) return;
+  const request = new AbortController();
+  assistantRequest = request;
+  const submit = form.querySelector('.assistant-submit');
+  const result = form.querySelector('.assistant-result');
+  result.hidden = true;
+  submit.disabled = true;
+  assistantStatus('Working on your suggestion…');
+  try {
+    const response = await fetch(assistantEndpoint,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({task:fields.get('task'),source}),signal:request.signal
+    });
+    const data = await response.json();
+    if (!response.ok || !data.text) throw new Error(data.error || 'Writing help is unavailable right now.');
+    form.elements.result.value = data.text;
+    result.hidden = false;
+    assistantStatus('Suggestion ready.');
+  } catch (error) {
+    if (!request.signal.aborted) assistantStatus(error.message);
+  } finally {
+    if (assistantRequest === request) {
+      assistantRequest = null;
+      submit.disabled = !assistantAvailable;
+    }
+  }
+}
+assistantPanel.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { event.stopPropagation(); void setAssistantOpen(false); }
+});
 const actions = {
+  'toggle-assistant':() => { void setAssistantOpen(assistantPanel.hidden); },
+  'close-assistant':() => { void setAssistantOpen(false); },
+  'assistant-use-draft':() => {
+    const text = active?.poem?.trim() || active?.journal?.trim();
+    if (!text) return;
+    assistantForm.elements.source.value = text.slice(0,2400);
+    assistantForm.elements.source.focus();
+  },
   'download-attachment':id => { void downloadAttachment(id); },
   'writing-choice':() => { active.stage='choose'; render(); },
   'writing-upload':() => {
+    if (active.mode === 'journal') { main.querySelector('#choice-upload')?.click(); return; }
     const open = () => { active.stage='import'; render(); };
     if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { open(); return; }
     if (document.documentElement.classList.contains('upload-transition')) return;
@@ -1529,9 +1964,35 @@ const actions = {
     const transition = document.startViewTransition(open);
     transition.finished.finally(() => document.documentElement.classList.remove('upload-transition'));
   },
-  'writing-prompt':() => { active.stage='start'; render(); },
-  'writing-open':() => { active.stage=active.mode === 'images' ? 'media' : 'start'; rememberDraft(); render(); },
+  'writing-prompt':() => { advance(active.mode === 'poem' ? 'poem-prompt' : 'start'); },
+  'back-to-journal':() => { active.mode = 'journal'; advance('start'); },
+  'back-poem-prompt':() => {
+    if (active.mode === 'journal' && !active.journalPoemFlow) { active.prompt = active.journal; active.journalPoemFlow = true; }
+    advance('poem-prompt');
+  },
+  'edit-prompt-poem':() => advance('poem-edit'),
+  'finish-prompt-edit':() => advance('poem'),
+  'finish-poem-reveal':() => {},
+  'regenerate-prompt-poem':revisePromptPoem,
+  'undo-poem-revision':() => { active.poem = active.previousPoem; active.previousPoem = ''; advance('poem'); },
+  'generate-prompt-poem':() => { active.poemSettings = readPoemSetup(); if (rememberDraft()) void showGenerating('poem'); },
+  'writing-open':() => {
+    if (active.mode === 'journal') {
+      if (!active.sourceFiles?.length) { message('Upload a file first.'); return; }
+      advance('start');
+      return;
+    }
+    if (active.mode !== 'images' && !requireText(modes[active.mode][2],'Write your words or upload a text file first.')) return;
+    if (active.mode === 'poem') { active.poemSettings ||= {}; active.skippedPoem = false; advance('poem'); }
+    else advance(active.mode === 'images' ? 'media' : 'start');
+  },
   'poem-page':turnPoemPage,
+  'toggle-entry-edit':() => {
+    editingEntries = !editingEntries;
+    renderEntries();
+    main.querySelector('.entry-edit-toggle')?.focus({preventScroll:true});
+  },
+  'delete-entry':confirmEntryDeletion,
   'show-sense-wheel':showSenseWheel,
   new:() => newDraft(),
   'home-view':value => selectHomeView(Number(value)),
@@ -1543,6 +2004,7 @@ const actions = {
   filter:value => {
     filter = value;
     deckEntryId = '';
+    editingEntries = false;
     document.querySelectorAll('[data-action="filter"]').forEach(control => control.setAttribute('aria-pressed',control.dataset.value === value));
     renderEntries();
   },
@@ -1583,6 +2045,14 @@ const actions = {
   'journal-back':() => { advance(({start:'choose','journal-choice':'start',poem:'journal-choice','poem-edit':'poem'})[active.stage] || 'start'); },
   'journal-next':() => { if (requireText('journal','Write a few words first.')) advance('journal-choice'); },
   'journal-path':value => {
+    if (value === 'poem') {
+      if (!active.journalPoemFlow) active.prompt = active.journal;
+      active.journalPoemFlow = true;
+      active.skippedPoem = false;
+      active.mode = 'poem';
+      advance('choose');
+      return;
+    }
     main.querySelectorAll('.journal-path').forEach(item => {
       const selected = item.dataset.value === value;
       item.classList.toggle('is-selected',selected);
@@ -1590,9 +2060,12 @@ const actions = {
       item.inert = !selected;
     });
     const paths = main.querySelector('.journal-paths');
+    const detail = paths.querySelector('.journal-path-detail');
     paths.classList.add('has-choice');
-    paths.querySelector('p').textContent = value === 'poem'
-      ? 'Turn your journal into a short sample poem inspired by your words and sensory details. You can edit it next.'
+    detail.inert = false;
+    detail.querySelector('.poem-setup').hidden = value !== 'poem';
+    detail.querySelector('p').textContent = value === 'poem'
+      ? 'Choose a starting point for your poem. You can revise it next.'
       : 'Gather photos, uploaded keepsakes, and sample image ideas, then layer them into a collage.';
     main.querySelector('.journal-flow-scene').classList.add('path-ready');
     main.querySelector('[data-action="journal-generate"]').disabled = false;
@@ -1610,6 +2083,7 @@ const actions = {
     if (!paths.isConnected) return;
     paths.classList.remove('has-choice','is-resetting');
     paths.inert = false;
+    paths.querySelector('.journal-path-detail').inert = true;
     paths.querySelectorAll('.journal-path').forEach(item => {
       item.inert = false;
       item.classList.remove('is-selected');
@@ -1623,7 +2097,10 @@ const actions = {
       if (Audio) { journalAudio ||= new Audio(); void journalAudio.resume().catch(() => {}); }
     } catch {}
     if (main.querySelector('.journal-path.is-selected')?.dataset.value === 'images') { active.skippedPoem=true; advance('media'); }
-    else void showGenerating('poem');
+    else {
+      active.poemSettings = readPoemSetup();
+      if (rememberDraft()) void showGenerating('poem');
+    }
   },
   'journal-edit-poem':() => advance('poem-edit'),
   'journal-finish-edit':() => advance('poem'),
@@ -1686,13 +2163,16 @@ document.addEventListener('click', event => {
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (link.classList.contains('skip')) { main.focus(); return; }
+  if (link.closest('.assistant-links')) void setAssistantOpen(false);
   const destination = link.getAttribute('href');
+  if (link.classList.contains('brand') && destination === '#diary') void playHomeBell();
   if (location.hash !== destination) location.hash = destination;
   else render(true);
 });
 document.addEventListener('input', event => {
   if (event.target.id === 'journal' && event.target.closest('.journal-writing-sheet')) {
     setJournalFocus(true);
+    if (!event.isComposing && ['insertText','insertLineBreak','insertParagraph','deleteContentBackward','deleteContentForward'].includes(event.inputType)) void playTypewriterClick(true);
     clearTimeout(journalObjectTimer);
     journalObjectTimer = setTimeout(updateJournalObjects,500);
   }
@@ -1718,6 +2198,13 @@ document.addEventListener('input', event => {
   if (preview) preview.innerHTML = scene(active,true);
 });
 document.addEventListener('change', event => {
+  if (active && event.target.dataset.poemRevision) { active.poemRevision = {...active.poemRevision,[event.target.dataset.poemRevision]:event.target.value}; rememberDraft(); }
+  if (active && event.target.matches('[data-poem-option]')) {
+    const freedom = main.querySelector('[name="poem-freedom"]');
+    if (freedom) freedom.disabled = main.querySelector('[name="poem-freedom-auto"]').checked;
+    active.poemSettings = readPoemSetup();
+    rememberDraft();
+  }
   if (event.target.id === 'choice-upload' && active) void importChoiceFiles(event.target);
   if (event.target.id === 'upload' && active) void uploadFiles(event.target.files);
   if (event.target.id === 'import-writing') void importWriting(event.target);
@@ -1728,6 +2215,20 @@ document.addEventListener('focusout', event => {
   if (form && !form.contains(event.relatedTarget)) setSearchExpanded(form,false);
 });
 document.addEventListener('submit', event => {
+  if (event.target === assistantForm) {
+    event.preventDefault();
+    void requestWritingHelp(assistantForm);
+    return;
+  }
+  if (event.target.id === 'entry-delete-form' && event.submitter?.value === 'delete') {
+    event.preventDefault();
+    const dialog = event.target.closest('dialog');
+    if (deleteEntry(dialog.dataset.entryId)) {
+      dialog.close();
+      (main.querySelector('.entry-edit-toggle') || main.querySelector('#entries'))?.focus({preventScroll:true});
+    }
+    return;
+  }
   if (event.target.id === 'create-flow' || event.target.id === 'capture-sense' || event.target.id === 'name-sense') {
     event.preventDefault();
     if (event.target.id === 'create-flow') beginCreation(event.target);
@@ -1746,6 +2247,13 @@ document.addEventListener('submit', event => {
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
+    const search = event.target.closest('.entries-search.is-expanded');
+    if (search) {
+      event.preventDefault();
+      setSearchExpanded(search,false);
+      search.querySelector('.entries-search-trigger').focus({preventScroll:true});
+      return;
+    }
     setJournalFocus(false);
     const piece = selectScenePiece(null);
     if (piece) piece.querySelector('.scene-piece-trigger').focus({preventScroll:true});
@@ -1788,11 +2296,6 @@ document.addEventListener('touchend', event => {
   rotateHome(dx < 0 ? 1 : -1);
 },{passive:false});
 document.addEventListener('touchcancel', () => { swipeOrigin = null; },{passive:true});
-document.addEventListener('transitionend', event => {
-  if (event.propertyName === 'transform' && event.target.matches('.home-turntable')) {
-    event.target.parentElement.classList.remove('is-turning');
-  }
-});
 window.addEventListener('hashchange', () => render(true));
 window.addEventListener('pagehide', () => { if (active) rememberDraft(); });
 render();
@@ -1842,20 +2345,71 @@ function showWelcome() {
   const welcome = document.createElement('dialog');
   welcome.className = 'welcome-screen';
   welcome.setAttribute('aria-labelledby','welcome-title');
-  welcome.innerHTML = `<div class="welcome-center"><h1 id="welcome-title">Kaoru</h1><p class="welcome-slogan">keep what lingers</p>
-    <div class="welcome-tip" hidden><p>Scroll sideways to move between<br>All entries, Senses, and Create New.</p><p class="welcome-alternative">You can also use the on-screen arrows.</p>
-    <label><input type="checkbox" id="welcome-hide"> Don’t show again</label>
-    <button type="button" class="btn" id="welcome-enter">Enter diary ${icon('arrow')}</button></div></div>`;
+  welcome.innerHTML = `<div class="welcome-center"><h1 id="welcome-title">Kaoru</h1><p class="welcome-slogan">keep what lingers</p></div>
+    <div class="welcome-instructions welcome-single" hidden>
+      <article class="welcome-slide">
+        <div class="welcome-demo">
+          <div class="welcome-demo-viewport"><iframe src="about:blank" title="Animated demonstration of moving between pages" tabindex="-1" inert></iframe></div>
+          <span class="welcome-demo-caption">Scroll sideways · Entries → Senses → Create New</span>
+        </div>
+        <div><h2>Move between pages</h2><p>On Home, scroll sideways on your trackpad or swipe left and right to switch between Entries, Senses, and Create New. You can also use the left and right arrow keys.</p></div>
+      </article>
+      <div class="welcome-entry-actions">
+        <button type="button" class="btn" id="welcome-enter">Enter diary ${icon('arrow')}</button>
+        <label><input type="checkbox" id="welcome-hide"> Don’t show again</label>
+      </div>
+    </div>`;
   document.body.append(welcome);
   welcome.showModal();
   const timer = setTimeout(() => {
-    welcome.querySelector('.welcome-tip').hidden = false;
+    welcome.querySelector('.welcome-instructions').hidden = false;
     welcome.classList.add('is-ready');
+    welcome.querySelector('iframe').src = '#tutorial/home';
     welcome.querySelector('#welcome-enter').focus({preventScroll:true});
   },3500);
   welcome.addEventListener('keydown',event => event.stopPropagation());
   welcome.addEventListener('wheel',event => event.stopPropagation());
-  welcome.querySelector('#welcome-enter').addEventListener('click',() => welcome.close());
+  let entering = false;
+  welcome.addEventListener('cancel',event => { if (entering) event.preventDefault(); });
+  welcome.querySelector('#welcome-enter').addEventListener('click',async () => {
+    if (entering) return;
+    entering = true;
+    const enter = welcome.querySelector('#welcome-enter');
+    enter.disabled = true;
+    const home = main.querySelector('.entries-home');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = reduced ? 180 : 1600;
+    const wasInert = home?.inert;
+    if (home) home.inert = true;
+    welcome.classList.add('is-entering');
+    document.body.classList.add('home-arrival-pending');
+    const arrival = home?.animate(reduced ? [
+      {opacity:0}, {opacity:1}
+    ] : [
+      {opacity:0,transform:'scale(.24)',filter:'blur(5px)'},
+      {opacity:.6,transform:'scale(.65)',filter:'blur(1px)',offset:.42},
+      {opacity:1,transform:'scale(1)',filter:'blur(0)'}
+    ],{duration,easing:'cubic-bezier(.22,1,.36,1)',fill:'both'});
+    // Hold Home invisible until the landing fade has fully completed.
+    arrival?.pause();
+    if (arrival) arrival.currentTime = 0;
+    const fade = welcome.animate([{opacity:1},{opacity:0}],{
+      duration:reduced ? 180 : 700,easing:'ease-in-out',fill:'forwards'
+    });
+    try {
+      await fade.finished;
+      if (welcome.open) welcome.close();
+      arrival?.play();
+      if (arrival) await arrival.finished;
+    } catch {
+      if (welcome.open) welcome.close();
+    } finally {
+      arrival?.cancel();
+      document.body.classList.remove('home-arrival-pending');
+      if (home) home.inert = wasInert;
+      main.focus({preventScroll:true});
+    }
+  });
   welcome.addEventListener('close',() => {
     clearTimeout(timer);
     if (welcome.querySelector('#welcome-hide').checked) {
@@ -1865,3 +2419,42 @@ function showWelcome() {
   },{once:true});
 }
 showWelcome();
+
+// The onboarding embeds the real app renderer; it never clicks or saves user data.
+if (location.hash.startsWith('#tutorial/') && window.self !== window.top) {
+  document.documentElement.classList.add('tutorial-preview');
+  const demo = location.hash.split('/')[1];
+
+  const cursor = document.createElement('div');
+  cursor.className = 'tutorial-gesture';
+  cursor.setAttribute('aria-hidden','true');
+  document.body.append(cursor);
+  let phase = 0;
+  const setup = () => {
+    renderHeader('diary');
+    renderDiary();
+    if (demo === 'senses' || demo === 'create') {
+      homeTurn = demo === 'senses' ? 1 : 2;
+      updateHomeFace(main.querySelector('.home-turntable'));
+      window.KaoruSenses.mount(main.querySelector('.home-face:not([inert])'));
+    }
+  };
+  setup();
+  const demonstration = setInterval(() => {
+    if (document.hidden) return;
+    phase++;
+    if (demo === 'home') rotateHome(1);
+    else if (demo === 'create') {
+      if (phase % 2) { renderHeader('create'); renderCreate(); }
+      else setup();
+    } else if (demo === 'entries') {
+      setSearchExpanded(main.querySelector('.entries-search'),Boolean(phase % 2));
+    } else {
+      const tile = main.querySelectorAll('.sense-tile');
+      tile.forEach((item,index) => item.classList.toggle('tutorial-highlight',index === phase % tile.length));
+    }
+    cursor.classList.remove('is-demonstrating');
+    requestAnimationFrame(() => cursor.classList.add('is-demonstrating'));
+  },3200);
+  window.addEventListener('pagehide',() => clearInterval(demonstration),{once:true});
+}

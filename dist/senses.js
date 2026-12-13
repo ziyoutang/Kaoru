@@ -136,8 +136,11 @@ window.KaoruSenses = (() => {
     },32,16);
     const tube=(path,radius) => surface((u,v)=>{
       const p=path(u),q=path(u+.0001),t=q.map((n,i)=>n-p[i]),l=Math.hypot(...t)||1;
-      const tangent=t.map(n=>n/l),a=[tangent[2],0,-tangent[0]],al=Math.hypot(...a)||1;
-      const n=a.map(x=>x/al),b=[tangent[1]*n[2],tangent[2]*n[0]-tangent[0]*n[2],-tangent[1]*n[0]];
+      const [tx,ty,tz]=t.map(n=>n/l);
+      const a=Math.hypot(tx,tz)>.001 ? [tz,0,-tx] : [0,-tz,ty];
+      const al=Math.hypot(...a)||1;
+      const [nx,ny,nz]=a.map(x=>x/al);
+      const n=[nx,ny,nz],b=[ty*nz-tz*ny,tz*nx-tx*nz,tx*ny-ty*nx];
       return p.map((x,i)=>x+radius*(Math.cos(v*Math.PI*2)*n[i]+Math.sin(v*Math.PI*2)*b[i]));
     },64,12);
     if(key==='citrus') {
@@ -175,6 +178,24 @@ window.KaoruSenses = (() => {
       pebble(0,-.13,0,.38,.58,.38,.35);
       tube(u=>[0,.43+.17*u,0],.025);
       pebble(0,.70,0,.10,.18,.08);
+    } else if(key==='scent-bottle') {
+      pebble(0,-.22,0,.53,.60,.38,.35);
+      pebble(0,.40,0,.23,.16,.23,.4);
+      pebble(0,.65,0,.28,.15,.26,.3);
+      for(const y of [.56,.65,.74]) tube(u=>[.28*Math.cos(u*Math.PI*2),y,.26*Math.sin(u*Math.PI*2)],.015);
+      tube(u=>[.48*Math.cos(u*Math.PI*2),-.70,.34*Math.sin(u*Math.PI*2)],.022);
+      tube(u=>[.23*Math.cos(u*Math.PI*2),.48,.23*Math.sin(u*Math.PI*2)],.025);
+    } else if(key==='sense-archive' || key==='sense-archive-open') {
+      pebble(0,-.18,0,.72,.52,.47,.23);
+      pebble(0,key==='sense-archive-open' ? .94 : .36,key==='sense-archive-open' ? -.22 : 0,.77,.09,.51,.23);
+      pebble(0,-.10,.48,.29,.14,.025,.22);
+      pebble(0,-.10,.51,.19,.055,.025,.3);
+      for(let i=0;i<3;i++) {
+        pebble(0,.47+i*.065,-.04,.62,.022,.38,.22);
+        pebble((i-1)*.34,.60+i*.035,-.08,.13,.09,.035,.25);
+      }
+      for(const x of [-.61,.61]) tube(u=>[x,-.60+u*.82,.46],.014);
+      for(const y of [-.61,.23]) tube(u=>[-.62+1.24*u,y,.46],.014);
     } else if(key==='typewriter') {
       pebble(0,-.45,0,.88,.24,.55,.25);
       pebble(0,-.08,-.22,.78,.30,.26,.3);
@@ -182,6 +203,30 @@ window.KaoruSenses = (() => {
       pebble(0,.61,-.25,.56,.43,.035,.2);
       for(let j=0;j<4;j++) for(let i=0;i<10;i++) pebble((i-4.5)*.145,-.28-j*.10,.57,.052,.042,.045);
       pebble(0,-.65,.56,.40,.025,.045,.3);
+    } else if(key==='quill') {
+      const shaft=u=>[-.42+.83*u,-.91+1.80*u,.08*Math.sin(u*Math.PI)];
+      tube(shaft,.026);
+      // Thin curved feather vanes, with uneven edges and raised individual barbs.
+      for(const side of [-1,1]) {
+        surface((u,v)=>{
+          const t=.24+.76*u,p=shaft(t);
+          const width=Math.pow(Math.sin(u*Math.PI),.72)*(side<0?.30:.40);
+          const edge=1+.025*Math.sin(u*92);
+          return [p[0]+side*width*v*edge,p[1]-.18*v*Math.sin(u*Math.PI),p[2]+.07*Math.sin(v*Math.PI)*Math.sin(u*Math.PI)];
+        },60,10);
+        for(let i=1;i<20;i++) {
+          const u=i/20,t=.24+.76*u,p=shaft(t),w=Math.pow(Math.sin(u*Math.PI),.72)*(side<0?.30:.40);
+          tube(v=>[p[0]+side*w*v,p[1]-.18*v*Math.sin(u*Math.PI),p[2]+.075*Math.sin(v*Math.PI)*Math.sin(u*Math.PI)+.008],.006);
+        }
+      }
+    } else if(key==='collage') {
+      // Layered photo prints with raised, sculpted landscape details.
+      pebble(-.18,.13,-.14,.62,.76,.035,.2);
+      pebble(.16,-.10,.04,.63,.73,.045,.2);
+      for(const x of [-.38,.70]) pebble(x,.01,.11,.045,.54,.025,.25);
+      for(const y of [-.52,.54]) pebble(.16,y,.11,.57,.045,.025,.25);
+      pebble(.39,.31,.12,.13,.13,.055);
+      surface((u,v)=>[(u-.5)*1.03+.16,-.34+.29*Math.sin(u*Math.PI)+.12*Math.sin(u*8),.10+.09*Math.sin(v*Math.PI)],32,8);
     } else if(key==='folder') {
       pebble(0,0,0,.88,.62,.14,.2);
       pebble(-.46,.62,-.04,.32,.12,.10,.25);
@@ -239,6 +284,7 @@ window.KaoruSenses = (() => {
         float surface=(fleck-.5)*.066+striation*.014-pit*.062;
         vec3 color=pigment;
         float sheen=0.0;
+        float opacity=1.0;
         if(material==1.0){
           float inside=step(dot(normalize(localNormal),normalize(vec3(clayPoint.x,0.,clayPoint.z))),-.12);
           float pores=grain(floor(clayPoint.xy*105.0+clayPoint.z*33.0));
@@ -257,10 +303,63 @@ window.KaoruSenses = (() => {
             surface-=crack*.065;
             sheen=pow(max(0.,dot(n,normalize(vec3(-.35,.55,1.)))),18.)*.13;
           }
+        } else if(material==4.0){
+          // Clear glass above a visible, half-full rose perfume reservoir.
+          float edge=pow(1.0-abs(n.z),2.0);
+          float liquid=1.0-smoothstep(-.235,-.215,clayPoint.y);
+          color=mix(vec3(.94,.91,.92),vec3(.94,.46,.61),liquid);
+          opacity=mix(.24,.64,liquid)+edge*.24;
+          matte=.85+.15*light;
+          surface=(fleck-.5)*.008;
+          sheen=pow(max(0.,dot(n,normalize(vec3(-.35,.55,1.)))),45.)*.38+edge*.14;
+          float meniscus=1.0-smoothstep(.003,.018,abs(clayPoint.y+.225));
+          color=mix(color,vec3(.98,.68,.76),meniscus*.7);
+          opacity=max(opacity,meniscus*.78);
+          if(clayPoint.y>.50){
+            color=vec3(.67,.51,.42);opacity=1.0;matte=.43+.55*light+.10*bounce;
+            surface=(fleck-.5)*.035;sheen*=.45;
+          }
+        } else if(material==5.0){
+          color=vec3(.65,.65,.58);
+          surface+=sin(p.x*180.)*sin(p.y*180.)*.045;
+          if(clayPoint.y>.43){color=vec3(.90,.86,.75);surface*=.6;}
+          if(clayPoint.z>.49){color=vec3(.76,.70,.57);}
+        } else if(material==6.0){
+          // Lavender backing, warm cotton borders, and a sage printed landscape.
+          color=vec3(.63,.60,.73);
+          surface=(fleck-.5)*.085+sin(p.y*270.)*.012;
+          if(clayPoint.z>-.01) color=vec3(.93,.86,.72);
+          if(clayPoint.z>.07 && clayPoint.x>-.33 && clayPoint.x<.65 && clayPoint.y>-.47 && clayPoint.y<.49){
+            color=vec3(.52,.66,.65);
+            float hill=-.20+.14*sin(clayPoint.x*5.+1.);
+            if(clayPoint.y<hill) color=vec3(.38,.49,.40);
+            if(distance(clayPoint.xy,vec2(.39,.31))<.145) color=vec3(.91,.64,.35);
+            surface=(fleck-.5)*.055+sin(p.x*190.)*sin(p.y*190.)*.012;
+          }
+        } else if(material==7.0){
+          color=mix(vec3(.72,.77,.79),vec3(.94,.91,.82),smoothstep(-.3,.8,clayPoint.y));
+          surface=(fleck-.5)*.026+sin((clayPoint.x+clayPoint.y)*240.)*.012;
+          if(clayPoint.y<-.45) color=vec3(.67,.51,.31);
+          sheen=pow(max(0.,dot(n,normalize(vec3(-.35,.55,1.)))),18.)*.10;
+        } else if(material==8.0){
+          // Powder-blue enamel, ivory keys and a warm sheet of writing paper.
+          color=vec3(.42,.59,.72);
+          surface=(fleck-.5)*.035+striation*.008;
+          sheen=pow(max(0.,dot(n,normalize(vec3(-.35,.55,1.)))),24.)*.10;
+          if(clayPoint.y>.26){color=vec3(.94,.88,.73);surface=(fleck-.5)*.055;sheen=0.;}
+          if(clayPoint.z>.50){color=vec3(.91,.84,.69);surface*=.6;}
+          if(clayPoint.y>.11 && clayPoint.y<.29){color=vec3(.25,.36,.46);}
+        } else if(material==9.0){
+          // Terracotta folder with a lighter folded flap and paper-grain finish.
+          color=vec3(.77,.43,.29);
+          if(clayPoint.z>.145) color=vec3(.91,.65,.43);
+          if(clayPoint.y>.58) color=vec3(.85,.55,.34);
+          surface=(fleck-.5)*.075+sin(p.x*210.)*sin(p.y*185.)*.018;
+          sheen=0.;
         } else if(material==3.0){
           surface+=sin(p.x*220.)*sin(p.y*220.)*.025;
         }
-        gl_FragColor=vec4(color*matte+surface+sheen,1.0);
+        gl_FragColor=vec4((color*matte+surface+sheen)*opacity,opacity);
       }
     `));
     gl.linkProgram(program);
@@ -272,7 +371,7 @@ window.KaoruSenses = (() => {
     const position=gl.getAttribLocation(program,'position'),normal=gl.getAttribLocation(program,'normal');
     const angles=gl.getUniformLocation(program,'angles'),scale=gl.getUniformLocation(program,'scale');
     const pigment=gl.getUniformLocation(program,'pigment'),material=gl.getUniformLocation(program,'material');
-    const finishes={cup:[[.48,.65,.70],0],book:[[.43,.52,.66],0],apple:[[.73,.30,.23],0],candle:[[.91,.77,.52],0],citrus:[[.95,.45,.095],1],pavement:[[.32,.35,.37],2],flower:[[.66,.54,.72],0],leaf:[[.43,.56,.36],0],fabric:[[.80,.75,.64],3],sweet:[[.76,.51,.30],0],wisp:[[.63,.69,.71],0]};
+    const finishes={typewriter:[[.42,.59,.72],8],folder:[[.77,.43,.29],9],quill:[[.87,.86,.79],7],collage:[[.75,.69,.59],6],'scent-bottle':[[.67,.66,.57],4],'sense-archive':[[.65,.65,.58],5],'sense-archive-open':[[.65,.65,.58],5],cup:[[.48,.65,.70],0],book:[[.43,.52,.66],0],apple:[[.73,.30,.23],0],candle:[[.91,.77,.52],0],citrus:[[.95,.45,.095],1],pavement:[[.32,.35,.37],2],flower:[[.66,.54,.72],0],leaf:[[.43,.56,.36],0],fabric:[[.80,.75,.64],3],sweet:[[.76,.51,.30],0],wisp:[[.63,.69,.71],0]};
     const meshes=new Map();
     return (key, width, height, yaw, pitch) => {
       if (!meshes.has(key)) {
@@ -298,7 +397,9 @@ window.KaoruSenses = (() => {
       const [color,kind]=finishes[key] || [[.67,.655,.615],0];
       gl.uniform3fv(pigment,color);gl.uniform1f(material,kind);
       gl.uniform2f(angles,yaw,pitch);
-      gl.uniform2f(scale,Math.min(.78,1.02/ratio),Math.min(1.02,.78*ratio));
+      // Reserve room for the archive's raised lid throughout its rotation.
+      const framing = key === 'sense-archive' || key === 'sense-archive-open' ? .68 : 1;
+      gl.uniform2f(scale,Math.min(.78,1.02/ratio)*framing,Math.min(1.02,.78*ratio)*framing);
       gl.drawElements(gl.TRIANGLES,mesh.count,gl.UNSIGNED_SHORT,0);
       return surface;
     };
